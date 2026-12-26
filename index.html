@@ -626,16 +626,17 @@ function scale(r,kcal){const b=mac(r.i);const f=Math.min(1.9,Math.max(.6,kcal/b.
 function qty(id,g){const I=ING[id];if(I[6]){const n=r1(g/I[6]);return`${fN(n)} ${n>1?I[8]:I[7]}`}if(id==='whey')return`${g} g (${fN(g/30)} dose${g>30?'s':''})`;return g>=1000?fN(g/1000)+' kg':g+' g'}
 function shuffle(a,seed){a=[...a];let s=(seed*7919+17)%233280;for(let i=a.length-1;i>0;i--){s=(s*9301+49297)%233280;const j=Math.floor(s/233280*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 const getF=d=>S.food[d]||{d,e:{},sw:{},x:[],cr:0,eau:0,wh:0};
-const pool=slot=>R.filter(r=>r.t===(slot==='pdj'||slot==='shour'?'pdj':slot==='col'?'col':slot==='ftour'?'ftour':'plat'));
+const SUPP=()=>S.set.supp!==false,hasWhey=r=>r.i.some(x=>x[0]==='whey');
+const pool=slot=>R.filter(r=>r.t===(slot==='pdj'||slot==='shour'?'pdj':slot==='col'?'col':slot==='ftour'?'ftour':'plat')&&(SUPP()||!hasWhey(r)));
 function dayMeals(d){
  const T=targets(d),F=getF(d),wk=Math.floor(diff('2026-01-05',d)/7),dw=dow(d);
  const PD=shuffle(pool('pdj'),wk+1),PL=shuffle(pool('dej'),wk+11),CO=shuffle(pool('col'),wk+5),FT=shuffle(pool('ftour'),wk+3);
  return MODES[isRam(d)?'ram':S.set.meals].map(([slot,fr,lab])=>{
   const def=slot==='pdj'||slot==='shour'?PD[dw%PD.length]:slot==='col'?CO[dw%CO.length]:slot==='ftour'?FT[dw%FT.length]:PL[(dw*2+(slot==='din'?1:0))%PL.length];
-  const r=RID[F.sw&&F.sw[slot]]||def;return{slot,lab,r,sc:scale(r,T.k*fr)}})}
+  const sw=RID[F.sw&&F.sw[slot]],r=sw&&(SUPP()||!hasWhey(sw))?sw:def;return{slot,lab,r,sc:scale(r,T.k*fr)}})}
 function dayTotals(d){const T=targets(d),M=dayMeals(d),F=getF(d);const plan={k:0,p:0,c:0,f:0},eat={k:0,p:0,c:0,f:0};
  for(const m of M){for(const x in plan)plan[x]+=m.sc.m[x];if(F.e&&F.e[m.slot])for(const x in eat)eat[x]+=m.sc.m[x]}
- const gap=T.p-plan.p,wg=gap>12?Math.min(45,Math.ceil(gap/.78/5)*5):0;const wm=mac([['whey',wg]]);
+ const gap=T.p-plan.p,wg=SUPP()&&gap>12?Math.min(45,Math.ceil(gap/.78/5)*5):0;const wm=mac([['whey',wg]]);
  if(wg&&F.wh)for(const x in eat)eat[x]+=wm[x];
  for(const e of(F.x||[])){eat.k+=+e.k||0;eat.p+=+e.p||0}
  return{T,M,F,plan,eat,wg,wm}}
@@ -699,7 +700,7 @@ function vToday(){
  <div class="card"><div class="row" style="justify-content:space-between"><h3 style="font-size:24px">Nutrition du jour</h3><span class="tag">${T.tr?'Jour entraînement':'Jour repos'}</span></div>
  <div class="macros" style="margin-top:10px"><div>Calories<b>${dt.eat.k} / ${T.k}</b>${bar(dt.eat.k,T.k)}</div><div>Protéines<b>${dt.eat.p} / ${T.p} g</b>${bar(dt.eat.p,T.p,'var(--ok)')}</div><div>Glucides<b>${T.c} g</b></div><div>Lipides<b>${T.f} g</b></div></div>
  ${next?`<div class="nm"><img src="img/${next.r.id}.webp" alt="" loading="lazy" width="84" height="63" onerror="this.remove()"><p><span class="mut">Prochain repas · ${next.lab}</span><br><b>${esc(next.r.n)}</b></p></div>`:'<p><b>Tous les repas sont cochés.</b></p>'}
- <div class="row"><button class="btn sm s" data-tab="food">Voir les menus</button><button class="btn sm ${dt.F.cr?'':'s'}" data-act="creat" data-d="${t}">${dt.F.cr?'Créatine prise ✓':'Créatine 5 g'}</button></div></div>
+ <div class="row"><button class="btn sm s" data-tab="food">Voir les menus</button>${SUPP()?`<button class="btn sm ${dt.F.cr?'':'s'}" data-act="creat" data-d="${t}">${dt.F.cr?'Créatine prise ✓':'Créatine 5 g'}</button>`:''}</div></div>
  ${weighCard()}</div>`}
 
 function ramCard(t){const r=RAM();if(r.on!=='off'&&!isRam(t)&&t<r.start&&diff(t,r.start)<=21)return`<div class="card"><b>Le Ramadan commence dans ${diff(t,r.start)} jours</b><p style="margin:6px 0 0">L'app passera toute seule en mode Ramadan le ${fdate(r.start)} : repas du ftour et du shour, séances plus courtes, déficit réduit pour garder ton muscle. Après l'Aïd, une semaine de reprise en douceur.</p></div>`;
@@ -742,13 +743,13 @@ function vFood(){
   <ul>${m.sc.items.map(([id,g])=>`<li>${ING[id][6]?qty(id,g):qty(id,g)+' · '+esc(ING[id][0].toLowerCase())}</li>`).join('')}</ul></div>
   <details><summary>Préparation</summary><ol>${m.r.s.map(x=>`<li>${esc(x)}</li>`).join('')}</ol></details>
   <div class="mb"><button class="btn sm eatb ${e?'':'s'}" data-act="eat" data-s="${m.slot}">${e?'Mangé ✓':'Marquer mangé'}</button><button class="btn sm g" data-act="swap" data-s="${m.slot}">Changer</button></div></article>`}).join('');
- const whey=dt.wg?`<div class="card"><b>Il manque ${T.p-dt.plan.p} g de protéines dans les menus</b><p style="margin:6px 0 10px">Ajoute un shaker de ${dt.wg} g de whey à l'eau (${dt.wm.k} kcal, ${dt.wm.p} g de protéines), après la séance ou en collation.</p><button class="btn sm ${F.wh?'':'s'}" data-act="wh">${F.wh?'Shaker pris ✓':'Marquer pris'}</button></div>`:'';
+ const gapP=dt.T.p-dt.plan.p;const whey=!SUPP()&&gapP>12?`<div class="card"><b>Il manque ${gapP} g de protéines dans les menus</b><p style="margin:6px 0 0">Ajoute en collation un skyr ou un fromage blanc 0 % (250 g, environ 20 à 25 g de protéines), ou une boîte de thon au naturel.</p></div>`:dt.wg?`<div class="card"><b>Il manque ${T.p-dt.plan.p} g de protéines dans les menus</b><p style="margin:6px 0 10px">Ajoute un shaker de ${dt.wg} g de whey à l'eau (${dt.wm.k} kcal, ${dt.wm.p} g de protéines), après la séance ou en collation.</p><button class="btn sm ${F.wh?'':'s'}" data-act="wh">${F.wh?'Shaker pris ✓':'Marquer pris'}</button></div>`:'';
  return`<div class="wrap"><div class="dnav"><button data-act="fd" data-v="-1" aria-label="Jour précédent">‹</button><h3>${d===TODAY()?"Aujourd'hui":cap(fdate(d))}</h3><button data-act="fd" data-v="1" aria-label="Jour suivant">›</button></div>
  <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><b>Objectif ${T.k} kcal</b><span class="tag">${T.tr?'Jour entraînement':'Jour repos'}</span></div>
  <div class="macros"><div>Calories<b>${dt.eat.k}</b>${bar(dt.eat.k,T.k)}</div><div>Protéines<b>${dt.eat.p}/${T.p}</b>${bar(dt.eat.p,T.p,'var(--ok)')}</div><div>Glucides<b>${dt.eat.c}/${T.c}</b>${bar(dt.eat.c,T.c,'#4d8bff')}</div><div>Lipides<b>${dt.eat.f}/${T.f}</b>${bar(dt.eat.f,T.f,'#c98a00')}</div></div>
  <p class="mut" style="margin:10px 0 0"><small>Menus prévus : ${dt.plan.k} kcal, ${dt.plan.p} g de protéines. Les portions sont calculées pour ton objectif du jour.</small></p></div>
  ${meals}${whey}
- ${isRam(d)?`<div class="card" style="border-color:var(--acc)"><b>Repas du Ramadan</b><p style="margin:6px 0 0">Ftour léger pour rompre le jeûne, vrai dîner 1 h à 1 h 30 plus tard, et un shour riche en protéines et en glucides lents. Calories un peu plus hautes que d'habitude pour protéger ton muscle.</p></div>`:''}<div class="card"><b>Compléments et eau</b><div class="row" style="margin-top:10px;justify-content:space-between"><span>Créatine monohydrate 5 g<br><small class="mut">Tous les jours, même au repos, à n'importe quelle heure.</small></span><button class="btn sm ${F.cr?'':'s'}" data-act="creat" data-d="${d}">${F.cr?'Prise ✓':'Prendre'}</button></div>
+ ${isRam(d)?`<div class="card" style="border-color:var(--acc)"><b>Repas du Ramadan</b><p style="margin:6px 0 0">Ftour léger pour rompre le jeûne, vrai dîner 1 h à 1 h 30 plus tard, et un shour riche en protéines et en glucides lents. Calories un peu plus hautes que d'habitude pour protéger ton muscle.</p></div>`:''}<div class="card"><b>${SUPP()?'Compléments et eau':'Eau'}</b>${SUPP()?`<div class="row" style="margin-top:10px;justify-content:space-between"><span>Créatine monohydrate 5 g<br><small class="mut">Tous les jours, même au repos, à n'importe quelle heure.</small></span><button class="btn sm ${F.cr?'':'s'}" data-act="creat" data-d="${d}">${F.cr?'Prise ✓':'Prendre'}</button></div>`:''}
  <div class="row" style="margin-top:12px;justify-content:space-between"><span>Eau<br><small class="mut">Objectif 2,5 à 3 L</small></span><div class="stepper"><button data-act="eau" data-v="-0.5" aria-label="Moins d'eau">−</button><b>${fN(F.eau||0)} L</b><button data-act="eau" data-v="0.5" aria-label="Plus d'eau">+</button></div></div></div>
  <div class="card"><b>Écart ou ajout libre</b><p class="mut" style="margin:4px 0 10px"><small>Un repas dehors, un snack : note-le, ça compte dans ta journée.</small></p>
  ${(F.x||[]).map((x,i)=>`<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:6px 0"><span>${esc(x.n)} · ${+x.k||0} kcal · ${+x.p||0} g prot</span><button class="del" data-act="xdel" data-i="${i}" aria-label="Supprimer">×</button></div>`).join('')}
@@ -921,6 +922,7 @@ function settings(){const s=S.set,p=S.p;openSheet(`<h2>Réglages</h2><form id="s
  <div class="fld"><span>Repas</span><div class="chips" id="sf-meals">${Object.keys(MODES).map(m=>`<button type="button" class="chip ${s.meals===m?'on':''}" data-act="sfmeal" data-v="${m}">${m==='3+1'?'3 repas + collation':'2 repas + collation'}</button>`).join('')}</div></div>
  <div class="g2"><label class="fld"><span>Déficit</span><select id="sf-def">${[[300,'Recomposition (-300)'],[400,'Doux (-400)'],[550,'Standard (-550)'],[700,'Rapide (-700)']].map(([v,l])=>`<option value="${v}" ${s.deficit===v?'selected':''}>${l}</option>`).join('')}</select></label>
  <label class="fld"><span>Phase</span><select id="sf-ph"><option value="0">Selon critères</option>${Object.keys(PH).map(Number).map(i=>`<option value="${i}" ${+s.phase===i?'selected':''}>${i}. ${PH[i].n}</option>`).join('')}</select></label></div>
+ <label class="fld"><span>Compléments (whey, créatine)</span><select id="sf-supp"><option value="1" ${s.supp!==false?'selected':''}>Oui, les proposer</option><option value="0" ${s.supp===false?'selected':''}>Non, que de la vraie nourriture</option></select></label>
  <label class="fld"><span>Ajustement calories (kcal)</span><input id="sf-adj" type="number" step="50" value="${s.adj||0}"></label>
  <div class="fld"><span>Mode Ramadan</span><select id="sf-ram">${[['auto','Automatique aux dates'],['on','Toujours activé'],['off','Désactivé']].map(([v,l])=>`<option value="${v}" ${RAM().on===v?'selected':''}>${l}</option>`).join('')}</select></div>
  <div class="g2"><label class="fld"><span>Premier jour de jeûne</span><input id="sf-rs" type="date" value="${RAM().start}"></label><label class="fld"><span>Dernier jour de jeûne</span><input id="sf-re" type="date" value="${RAM().end}"></label></div><small class="mut">Dates du CFCM pour 2027. Ajuste-les si ta mosquée annonce un autre jour.</small>
@@ -932,7 +934,7 @@ function settings(){const s=S.set,p=S.p;openSheet(`<h2>Réglages</h2><form id="s
 function shopList(){const agg={};const days=[];for(let i=0;i<7;i++){const d=add(TODAY(),i);days.push(d);for(const m of dayMeals(d))for(const[id,g]of m.sc.items)agg[id]=(agg[id]||0)+g}
  const by={};for(const id in agg)(by[ING[id][5]]=by[ING[id][5]]||[]).push([id,agg[id]]);
  const txt=Object.keys(RAYON).filter(k=>by[k]).map(k=>RAYON[k]+'\n'+by[k].map(([id,g])=>'- '+ING[id][0]+' : '+qty(id,g)).join('\n')).join('\n\n');
- openSheet(`<h2>Courses, 7 jours</h2><p class="mut">Du ${fdate(days[0])} au ${fdate(days[6])}. Les féculents sont en poids cru. Prévois aussi : épices (cumin, paprika, ras el hanout, curry, curcuma, origan, chawarma), ail, citrons, herbes fraîches, moutarde, sauce soja, créatine et whey.</p>
+ openSheet(`<h2>Courses, 7 jours</h2><p class="mut">Du ${fdate(days[0])} au ${fdate(days[6])}. Les féculents sont en poids cru. Prévois aussi : épices (cumin, paprika, ras el hanout, curry, curcuma, origan, chawarma), ail, citrons, herbes fraîches, moutarde, sauce soja${SUPP()?', créatine et whey':''}.</p>
  ${Object.keys(RAYON).filter(k=>by[k]).map(k=>`<h3 style="font-size:22px;margin:16px 0 4px">${RAYON[k]}</h3><div class="sl">${by[k].map(([id,g])=>`<div class="it"><span>${esc(ING[id][0])}</span><b>${qty(id,g)}</b></div>`).join('')}</div>`).join('')}
  <button class="btn" style="width:100%;margin-top:16px" data-act="copy">Copier la liste</button><button class="btn g" style="width:100%;margin-top:10px" data-act="sheetclose">Fermer</button>`);shopList.txt=txt}
 
@@ -1006,7 +1008,7 @@ document.addEventListener('submit',e=>{e.preventDefault();const id=e.target.id,v
  if(id==='xf'){const d=fday,F=getF(d);F.x=[...(F.x||[]),{n:v('xf-n'),k:+v('xf-k')||0,p:+v('xf-p')||0}];S.food[d]=F;mark('food/'+d);render();return}
  if(id==='sf'){const np=v('sf-prog')==='galbe'?'galbe':'hybride';if(np!==(S.set.prog||'hybride')){S.set.prog=np;S.set.cur=1;S.set.phStart=TODAY();S.set.crit={}}
   S.p={...S.p,sex:v('sf-sex')==='f'?'f':'m',age:+v('sf-age')||S.p.age,h:+v('sf-h')||S.p.h,w0:+v('sf-w0')||S.p.w0,goal:+v('sf-goal')||S.p.goal,start:v('sf-start')||S.p.start};
-  S.set={...S.set,per:sf.per,days:sf.days.length?sf.days:[0,2,4],meals:sf.meals,deficit:+v('sf-def'),phase:+v('sf-ph'),adj:+v('sf-adj')||0,ram:{on:v('sf-ram')||'auto',start:v('sf-rs')||RAM().start,end:v('sf-re')||RAM().end}};if(+S.set.phase>Object.keys(PH).length)S.set.phase=0;applyProg();mark('app/config');closeSheet();render();toast('Réglages enregistrés')}
+  S.set={...S.set,per:sf.per,days:sf.days.length?sf.days:[0,2,4],meals:sf.meals,deficit:+v('sf-def'),phase:+v('sf-ph'),adj:+v('sf-adj')||0,supp:v('sf-supp')!=='0',ram:{on:v('sf-ram')||'auto',start:v('sf-rs')||RAM().start,end:v('sf-re')||RAM().end}};if(+S.set.phase>Object.keys(PH).length)S.set.phase=0;applyProg();mark('app/config');closeSheet();render();toast('Réglages enregistrés')}
 });
 $('#sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet()});
 
