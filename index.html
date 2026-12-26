@@ -412,7 +412,7 @@ const PH_H={
 
 /* ===================== État et sauvegarde ===================== */
 let LS='hybride-v2',LD='hybride-draft-v2',UID=null,UMAIL='';
-const DEF=()=>({p:{age:28,h:178,w0:100,goal:82,start:null,sex:'m'},set:{per:3,days:[0,2,4],meals:'3+1',deficit:550,adj:0,phase:0,lastAdj:null,prog:'hybride'},ov:{},var:{},wo:{},weights:{},food:{},_d:{}});
+const DEF=()=>({p:{age:28,h:178,w0:100,goal:82,start:null,sex:'m'},set:{per:3,days:[0,2,4],meals:'3+1',deficit:550,adj:0,phase:0,lastAdj:null,prog:'hybride'},ov:{},var:{},wo:{},weights:{},food:{},steps:{},_d:{}});
 let S=DEF();
 function loadLocal(){S=DEF();try{const x=JSON.parse(localStorage.getItem(LS)||'null');if(x){S={...S,...x,p:{...S.p,...x.p},set:{...S.set,...x.set}}}}catch(e){}applyProg()}
 const SB=supabase.createClient('https://oukpbwpcoeheexximvtc.supabase.co','sb_publishable_lhMwMrl1lr0o4DJrCPyQsg_x42yuz6x',{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
@@ -430,11 +430,15 @@ async function initDb(){
   clearTimeout(to);const D=S._d||{},seen={workouts:new Set(),weights:new Set(),food:new Set()};
   for(const r of rows){const[c,k]=r.path.split('/'),v=r.data;
    if(r.path==='app/config'){if(!D['app/config']&&v){S.p={...S.p,...v.p};S.set={...S.set,...v.set};S.ov=v.ov||{};S.var=v.var||{}}continue}
+   if(c==='steps'){if(k&&v)(S.steps=S.steps||{})[k]=v;continue}
    const obj={workouts:S.wo,weights:S.weights,food:S.food}[c];if(!obj||!k)continue;seen[c].add(k);if(!D[r.path])obj[k]=v}
   for(const[c,obj]of[['workouts',S.wo],['weights',S.weights],['food',S.food]])for(const k of Object.keys(obj))if(!seen[c].has(k)&&!D[c+'/'+k])delete obj[k];
-  applyProg();saveLocal();setSync('ok');for(const p of Object.keys(D))sync(p);render();
+  applyProg();saveLocal();setSync('ok');for(const p of Object.keys(D))sync(p);render();refreshSteps();
  }catch(e){clearTimeout(to);console.warn(e);setSync('err')}
 }
+
+async function refreshSteps(){if(!db||!UID)return;try{const{data,error}=await SB.from('docs').select('path,data').like('path','steps/%').gte('path','steps/'+add(TODAY(),-7));if(error)throw error;S.steps=S.steps||{};let ch=0;for(const r of data||[]){const k=r.path.slice(6);if(JSON.stringify(S.steps[k])!==JSON.stringify(r.data)){S.steps[k]=r.data;ch=1}}if(ch){saveLocal();if(view==='today'&&S.p.start&&$('#stretch').hidden&&$('#session').hidden!==false)render()}}catch(e){console.warn('steps',e)}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshSteps()});
 
 /* ===================== Compte ===================== */
 const AUERR=m=>/invalid login/i.test(m)?'Email ou mot de passe incorrect.':/already registered|already exists/i.test(m)?'Un compte existe déjà avec cet email : connecte-toi.':/password/i.test(m)&&/(6|short|least)/i.test(m)?'Mot de passe trop court : 6 caractères minimum.':/email/i.test(m)&&/invalid/i.test(m)?'Adresse email invalide.':'Connexion impossible pour le moment. Réessaie dans un instant.';
@@ -701,8 +705,15 @@ function vToday(){
  <div class="macros" style="margin-top:10px"><div>Calories<b>${dt.eat.k} / ${T.k}</b>${bar(dt.eat.k,T.k)}</div><div>Protéines<b>${dt.eat.p} / ${T.p} g</b>${bar(dt.eat.p,T.p,'var(--ok)')}</div><div>Glucides<b>${T.c} g</b></div><div>Lipides<b>${T.f} g</b></div></div>
  ${next?`<div class="nm"><img src="img/${next.r.id}.webp" alt="" loading="lazy" width="84" height="63" onerror="this.remove()"><p><span class="mut">Prochain repas · ${next.lab}</span><br><b>${esc(next.r.n)}</b></p></div>`:'<p><b>Tous les repas sont cochés.</b></p>'}
  <div class="row"><button class="btn sm s" data-tab="food">Voir les menus</button>${SUPP()?`<button class="btn sm ${dt.F.cr?'':'s'}" data-act="creat" data-d="${t}">${dt.F.cr?'Créatine prise ✓':'Créatine 5 g'}</button>`:''}</div></div>
- ${weighCard()}</div>`}
+ ${stepsCard(t,ph)}${weighCard()}</div>`}
 
+const fP=x=>Math.round(+x||0).toLocaleString('fr-FR');
+function stepsCard(t,ph){const st=S.steps||{},last=Object.keys(st).filter(k=>k>=add(t,-6)&&k<=t).sort();if(!last.length)return'';
+ const n=st[t]?+st[t].n||0:0,gt=String(STEPS[ph]||'8 000'),goal=+(gt.replace(/\s/g,'').match(/\d+/g)||[8000]).pop(),at=st[t]&&st[t].at?new Date(st[t].at):null,days=last.filter(k=>k<t),avg=days.length?Math.round(days.reduce((a,k)=>a+(+st[k].n||0),0)/days.length):0;
+ return`<div class="card"><div class="row" style="justify-content:space-between"><h3 style="font-size:24px">Pas du jour</h3><span class="tag">Objectif ${gt}</span></div>
+ <div class="macros" style="margin-top:10px"><div style="grid-column:1/-1">Aujourd'hui<b>${fP(n)} pas</b>${bar(n,goal,'var(--ok)')}</div></div>
+ <p class="mut" style="margin:8px 0 0"><small>${at?'Mis à jour à '+at.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})+' depuis Santé':'Pas encore de données aujourd\'hui'}${avg?' · moyenne des derniers jours : '+fP(avg):''}</small></p>
+ <div class="row"><a class="btn sm s" style="text-decoration:none;display:inline-flex;align-items:center" href="shortcuts://run-shortcut?name=Pas%20Hybride">Actualiser mes pas</a></div></div>`}
 function ramCard(t){const r=RAM();if(r.on!=='off'&&!isRam(t)&&t<r.start&&diff(t,r.start)<=21)return`<div class="card"><b>Le Ramadan commence dans ${diff(t,r.start)} jours</b><p style="margin:6px 0 0">L'app passera toute seule en mode Ramadan le ${fdate(r.start)} : repas du ftour et du shour, séances plus courtes, déficit réduit pour garder ton muscle. Après l'Aïd, une semaine de reprise en douceur.</p></div>`;
  if(!isRam(t))return'';return`<div class="card" style="border-color:var(--acc)"><b>Mode Ramadan</b><ul style="margin:8px 0 0;padding-left:20px"><li><b>Quand t'entraîner</b> : idéalement 1 h 30 à 2 h après le ftour, une fois le repas digéré. Sinon une séance légère 30 à 45 min avant le ftour, et tu manges juste après.</li><li><b>Séances</b> : 2 full body courts en alternance, 3 par semaine au maximum, 2 séries par exercice, 3 à 4 reps en réserve. Pas de fractionné ni de nouvel exercice. Le passage de phase est gelé. Objectif : garder ta force.</li><li><b>Protéines</b> : réparties entre le ftour, une collation le soir et le shour (skyr ou fromage blanc au shour).</li><li><b>Hydratation</b> : 2,5 à 3 L entre le ftour et le shour, par petites quantités.</li><li><b>Shour</b> : ne le saute pas, c'est lui qui protège ton muscle pendant la journée.</li><li><b>Créatine</b> : au ftour ou au shour, avec un grand verre d'eau.</li></ul></div>`}
 function weighCard(){const t=TODAY(),ws=Object.keys(S.weights).sort(),last=ws[ws.length-1];if(last&&diff(last,t)<3)return'';
