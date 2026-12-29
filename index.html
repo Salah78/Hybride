@@ -412,13 +412,13 @@ const PH_H={
 
 /* ===================== État et sauvegarde ===================== */
 let LS='hybride-v2',LD='hybride-draft-v2',UID=null,UMAIL='';
-const DEF=()=>({p:{age:28,h:178,w0:100,goal:82,start:null,sex:'m'},set:{per:3,days:[0,2,4],meals:'3+1',deficit:550,adj:0,phase:0,lastAdj:null,prog:'hybride'},ov:{},var:{},wo:{},weights:{},food:{},steps:{},_d:{}});
+const DEF=()=>({p:{age:28,h:178,w0:100,goal:82,start:null,sex:'m'},set:{per:3,days:[0,2,4],meals:'3+1',deficit:550,adj:0,phase:0,lastAdj:null,prog:'hybride'},ov:{},var:{},wo:{},weights:{},food:{},steps:{},extra:{},_d:{}});
 let S=DEF();
 function loadLocal(){S=DEF();try{const x=JSON.parse(localStorage.getItem(LS)||'null');if(x){S={...S,...x,p:{...S.p,...x.p},set:{...S.set,...x.set}}}}catch(e){}applyProg()}
 const SB=supabase.createClient('https://oukpbwpcoeheexximvtc.supabase.co','sb_publishable_lhMwMrl1lr0o4DJrCPyQsg_x42yuz6x',{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
 const saveLocal=()=>{try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}};
 let db=null;const inflight={},again={};
-function valueOf(path){if(path==='app/widget')return widgetDoc();const[c,k]=path.split('/');if(c==='app')return JSON.parse(JSON.stringify({p:S.p,set:S.set,ov:S.ov,var:S.var}));const m={workouts:S.wo,weights:S.weights,food:S.food}[c];return m&&m[k]!=null?JSON.parse(JSON.stringify(m[k])):null}
+function valueOf(path){if(path==='app/widget')return widgetDoc();const[c,k]=path.split('/');if(c==='app')return JSON.parse(JSON.stringify({p:S.p,set:S.set,ov:S.ov,var:S.var}));const m={workouts:S.wo,weights:S.weights,food:S.food,extra:XT()}[c];return m&&m[k]!=null?JSON.parse(JSON.stringify(m[k])):null}
 function sync(path){if(!db||!UID)return;if(inflight[path]){again[path]=1;return}inflight[path]=1;const v=valueOf(path);
  const q=v==null?SB.from('docs').delete().eq('user_id',UID).eq('path',path):SB.from('docs').upsert({user_id:UID,path,data:v,updated_at:new Date().toISOString()},{onConflict:'user_id,path'});
  Promise.resolve(q).then(r=>{if(r&&r.error)throw r.error;if(!again[path]){delete S._d[path];saveLocal()}setSync('ok')}).catch(e=>{console.warn('sync',path,e);setSync('err')}).finally(()=>{inflight[path]=0;if(again[path]){again[path]=0;sync(path)}})}
@@ -427,12 +427,12 @@ function setSync(s){const el=$('#sync');el.className='sync'+(s==='ok'?' ok':'');
 async function initDb(){
  if(!UID)return;setSync('wait');db=true;const to=setTimeout(()=>setSync('err'),12000);
  try{let rows=[],from=0;for(;;){const{data,error}=await SB.from('docs').select('path,data').order('path').range(from,from+999);if(error)throw error;rows=rows.concat(data||[]);if(!data||data.length<1000)break;from+=1000}
-  clearTimeout(to);const D=S._d||{},seen={workouts:new Set(),weights:new Set(),food:new Set()};
+  clearTimeout(to);const D=S._d||{},seen={workouts:new Set(),weights:new Set(),food:new Set(),extra:new Set()};
   for(const r of rows){const[c,k]=r.path.split('/'),v=r.data;
    if(r.path==='app/config'){if(!D['app/config']&&v){S.p={...S.p,...v.p};S.set={...S.set,...v.set};S.ov=v.ov||{};S.var=v.var||{}}continue}
    if(c==='steps'){if(k&&v)(S.steps=S.steps||{})[k]=v;continue}
-   const obj={workouts:S.wo,weights:S.weights,food:S.food}[c];if(!obj||!k)continue;seen[c].add(k);if(!D[r.path])obj[k]=v}
-  for(const[c,obj]of[['workouts',S.wo],['weights',S.weights],['food',S.food]])for(const k of Object.keys(obj))if(!seen[c].has(k)&&!D[c+'/'+k])delete obj[k];
+   const obj={workouts:S.wo,weights:S.weights,food:S.food,extra:XT()}[c];if(!obj||!k)continue;seen[c].add(k);if(!D[r.path])obj[k]=v}
+  for(const[c,obj]of[['workouts',S.wo],['weights',S.weights],['food',S.food],['extra',XT()]])for(const k of Object.keys(obj))if(!seen[c].has(k)&&!D[c+'/'+k])delete obj[k];
   applyProg();saveLocal();setSync('ok');for(const p of Object.keys(D))sync(p);render();refreshSteps();
  }catch(e){clearTimeout(to);console.warn(e);setSync('err')}
 }
@@ -489,7 +489,7 @@ function planFuture(n){
   for(let j=0;j<dow(d);j++)if(trained(add(mon,j)))done++;
   const per=isRam(d)?Math.min(S.set.per,3):S.set.per,goal=mon>=S.p.start?per:Math.round(per*(7-dow(S.p.start))/7),rem=goal-done,pref=S.set.days.includes(dow(d));
   let prefAfter=0;for(let j=dow(d)+1;j<7;j++)if(S.set.days.includes(j)&&S.ov[add(mon,j)]!=='skip'&&add(mon,j)>=S.p.start)prefAfter++;
-  const three=trained(add(d,-1))&&trained(add(d,-2));
+  const hard=x=>trained(x)||xHard(x),three=hard(add(d,-1))&&hard(add(d,-2));
   if(rem>0&&!three&&(pref||rem>prefAfter)){const ph=phaseOf(d),Rr=rot(ph,d),g=Rr.join();if(cnt[g]==null)cnt[g]=startIdx(Rr);const c=cnt[g]++;out[d]={type:'train',key:Rr[c%Rr.length],ph}}
   else out[d]={type:'rest'};
  }
@@ -578,7 +578,7 @@ function fatigue(){const ws=woSorted().filter(w=>!LIGHT.has(w.key)&&!(SESS[w.key
  for(const w of ws)for(const id in w.ex)if(w.ex[id].pain)pain++;
  for(const id in last.ex){const E=EX[id];if(!E||E.t==='c'||!last.ex[id].sets.some(s=>s.ok))continue;const x=hist(id);if(x.length<2)continue;const[p,q]=x;const sr=y=>y.sets.reduce((s,z)=>s+(+z.r||0),0);
   if((E.t==='w'?lastW(p)<=lastW(q):E.t==='a'?lastW(p)>=lastW(q):true)&&sr(p)<sr(q))n++}
- const r0=Object.values(last.ex).filter(x=>rirOf(x)===0).length;return n>=3||r0>=3||pain>=2}
+ const r0=Object.values(last.ex).filter(x=>rirOf(x)===0).length;return n>=3||r0>=3||pain>=2||xHardN(TODAY(),7)>=3}
 function deloadCard(t){if(modeOf(t)||!S.p.start||t<S.p.start)return'';if(S.set.dlSnooze&&diff(S.set.dlSnooze,t)<7)return'';
  const r=RAM();let since=S.p.start;const dl=S.set.deload;if(dl&&dl.end>since)since=dl.end;if(r.on==='auto'&&r.end<t&&add(r.end,7)>since)since=add(r.end,7);
  const nw=Object.values(S.wo).filter(w=>w.date>since).length,wk=diff(since,t)/7,f=fatigue();
@@ -677,8 +677,30 @@ function onboard(){const t=TODAY();return`<section class="hero"><div class="wrap
 <p class="mut"><small>Douleur articulaire vive pendant un exercice : on arrête et on prend la variante indiquée. Un petit bilan chez ton médecin avant de reprendre reste une bonne idée.</small></p>
 <button class="btn" style="width:100%">C'est parti</button></form></div>`}
 
+const XK={boxe:'Boxe',foot:'Foot',course:'Course',velo:'Vélo',natation:'Natation',marche:'Rando / marche',sport:'Autre sport'},XI={facile:'facile',moyen:'moyenne',intense:'intense'};
+function XT(){return S.extra||(S.extra={})}
+function xOn(d){return Object.values(XT()).filter(x=>x.date===d)}
+function xIsHard(x){return x.int==='intense'||(x.int==='moyen'&&+x.min>=75)}
+function xHard(d){return xOn(d).some(xIsHard)}
+function xHardN(t,n){let c=0;for(let i=0;i<n;i++)c+=xOn(add(t,-i)).filter(xIsHard).length;return c}
+function xLab(x){return `${XK[x.kind]||'Séance libre'} · ${x.min} min · ${XI[x.int]||''}`}
+function xtraCard(t,s){const td=xOn(t),yd=xOn(add(t,-1)),yh=yd.filter(xIsHard);let adv='';
+ if(td.length&&s.type==='train')adv=`<p style="margin:6px 0 0">Tu as déjà fait ${esc(XK[td[0].kind]||'du sport')} aujourd'hui.${td.some(xIsHard)?' Après une séance intense, mieux vaut décaler la muscu à demain.':' Si tu as encore de l\'énergie, tu peux faire la séance, en gardant 2 à 3 reps en réserve.'}</p><div class="row"><button class="btn sm" data-act="skip">Décaler la séance à demain</button></div>`;
+ else if(yh.length&&s.type==='train')adv=`<p style="margin:6px 0 0">Hier : ${esc(xLab(yh[0]))}. Fais la séance en gardant 2 à 3 reps en réserve, et raccourcis le cardio de fin. Si tu es courbaturé, utilise « Trop dur aujourd'hui » ou décale.</p>`;
+ else if(yh.length)adv=`<p style="margin:6px 0 0">Hier : ${esc(xLab(yh[0]))}. Repos aujourd'hui, c'est parfait : marche, hydrate-toi, dors bien.</p>`;
+ const list=[...td.map(x=>[x,"Aujourd'hui"]),...yd.map(x=>[x,'Hier'])];
+ return`<div class="card"><div class="row" style="justify-content:space-between"><h3 style="font-size:24px">Séance libre</h3>${list.length?'<span class="tag">'+list.length+' notée'+(list.length>1?'s':'')+'</span>':''}</div>
+ ${list.length?`<div class="sl" style="margin-top:6px">${list.map(([x,w])=>`<div class="it" style="align-items:center"><span>${w} · <b>${esc(xLab(x))}</b></span><button class="btn sm g" data-act="xtdel" data-id="${x.id}">Supprimer</button></div>`).join('')}</div>`:'<p class="mut" style="margin:6px 0 0"><small>Boxe, foot, course… note-la pour que ton programme et ta récupération en tiennent compte.</small></p>'}
+ ${adv}<div class="row"><button class="btn sm s" data-act="xtra">Ajouter une séance libre</button></div></div>`}
+function xtraSheet(){const t=TODAY();openSheet(`<h2>Séance libre</h2><form id="xtf">
+ <label class="fld"><span>Activité</span><select id="xt-k">${Object.entries(XK).map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select></label>
+ <div class="g2"><label class="fld"><span>Quand</span><select id="xt-d"><option value="${t}">Aujourd'hui</option><option value="${add(t,-1)}">Hier</option><option value="${add(t,-2)}">Avant-hier</option></select></label><label class="fld"><span>Durée (min)</span><input id="xt-m" type="number" min="5" max="300" step="5" value="60"></label></div>
+ <label class="fld"><span>Intensité</span><select id="xt-i"><option value="facile">Facile : je pouvais parler sans souci</option><option value="moyen" selected>Moyenne : essoufflé par moments</option><option value="intense">Intense : à fond, cardio dans le rouge</option></select></label>
+ <div class="row"><button class="btn" type="submit">Enregistrer</button><button class="btn g" type="button" data-act="xclose">Annuler</button></div></form>`)}
+function xtraList(){const xs=Object.values(XT()).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8);if(!xs.length)return'';
+ return`<h2 class="sec">Tes séances libres</h2><div class="card sl">${xs.map(x=>`<div class="it"><span>${cap(fdate(x.date))}</span><b>${esc(xLab(x))}</b></div>`).join('')}</div>`}
 function weekStrip(){const t=TODAY(),mon=add(t,-dow(t));let h='<div class="week">';for(let j=0;j<7;j++){const d=add(mon,j),s=dayStatus(d);
- const lab=s.type==='done'?'✓':s.type==='train'?SESS[s.key].sh:s.type==='skip'?'décalé':'';
+ const xo=xOn(d),lab=s.type==='done'?'✓':s.type==='train'?SESS[s.key].sh:s.type==='skip'?'décalé':xo.length?(XK[xo[0].kind]||'Sport'):'';
  h+=`<div class="${s.type}${d===t?' t':''}">${JC[j]}<b>${parse(d).getDate()}</b><em>${esc(lab)}</em></div>`}return h+'</div>'}
 
 const STEPSS={hybride:{1:'5 000 à 7 000',2:'7 000 à 9 000',3:'8 000 à 10 000',4:'8 000 à 10 000'},galbe:{1:'7 000 à 9 000',2:'8 000 à 10 000',3:'8 000 à 10 000'}};let STEPS=STEPSS.hybride;
@@ -705,7 +727,7 @@ function vToday(){
  <div class="macros" style="margin-top:10px"><div>Calories<b>${dt.eat.k} / ${T.k}</b>${bar(dt.eat.k,T.k)}</div><div>Protéines<b>${dt.eat.p} / ${T.p} g</b>${bar(dt.eat.p,T.p,'var(--ok)')}</div><div>Glucides<b>${T.c} g</b></div><div>Lipides<b>${T.f} g</b></div></div>
  ${next?`<div class="nm"><img src="img/${next.r.id}.webp" alt="" loading="lazy" width="84" height="63" onerror="this.remove()"><p><span class="mut">Prochain repas · ${next.lab}</span><br><b>${esc(next.r.n)}</b></p></div>`:'<p><b>Tous les repas sont cochés.</b></p>'}
  <div class="row"><button class="btn sm s" data-tab="food">Voir les menus</button>${SUPP()?`<button class="btn sm ${dt.F.cr?'':'s'}" data-act="creat" data-d="${t}">${dt.F.cr?'Créatine prise ✓':'Créatine 5 g'}</button>`:''}</div></div>
- ${stepsCard(t,ph)}${weighCard()}</div>`}
+ ${xtraCard(t,s)}${stepsCard(t,ph)}${weighCard()}</div>`}
 
 const fP=x=>Math.round(+x||0).toLocaleString('fr-FR');
 function stepsCard(t,ph){const st=S.steps||{},last=Object.keys(st).filter(k=>k>=add(t,-6)&&k<=t).sort();if(!last.length)return'';
@@ -732,7 +754,7 @@ function vTrain(){
  const phs=Object.keys(PH).map(Number).map(i=>`<div class="${i===ph?'on':i<ph?'past':''}"><b>${i}. ${PH[i].n}</b>${PH[i].w}</div>`).join('');
  const mon=add(t,-dow(t)-7);let cal=JC.map(j=>`<div class="h">${j}</div>`).join('');
  for(let i=0;i<35;i++){const d=add(mon,i),s=dayStatus(d);let lab='';
-  if(s.type==='done')lab=WD[d].map(w=>SESS[w.key].sh).join(', ');else if(s.type==='train')lab=SESS[s.key].sh;else if(s.type==='skip')lab='décalée';
+  if(s.type==='done')lab=WD[d].map(w=>SESS[w.key].sh).join(', ');else if(s.type==='train')lab=SESS[s.key].sh;else if(s.type==='skip')lab='décalée';if(!lab&&xOn(d).length)lab=XK[xOn(d)[0].kind]||'Sport';
   cal+=`<div class="d ${s.type}${d<t?' past':''}${d===t?' tod':''}"><b>${parse(d).getDate()}</b><em>${esc(lab)}</em></div>`}
  const up=[];for(let i=0;i<42&&up.length<6;i++){const d=add(t,i);if(PLAN[d]&&PLAN[d].type==='train')up.push(d)}
  const keys=Object.keys(SESS).filter(k=>SESS[k].ph===ph||(isRam(t)&&SESS[k].ph===0));
@@ -743,7 +765,7 @@ function vTrain(){
  <div class="card"><b>Prochaines séances</b><div class="sl" style="margin-top:6px">${up.map(d=>`<div class="it"><span>${cap(fdate(d))}</span><b>${esc(SESS[PLAN[d].key].n)}</b></div>`).join('')||'<p class="mut">Rien de prévu.</p>'}</div></div>
  <h2 class="sec">Les séances de la phase</h2>
  ${keys.map(k=>`<details class="card"><summary>${esc(SESS[k].n)} · ${sessDur(k)} min</summary><div class="sl">${SESS[k].items.map(it=>{const id=resolveId(it.id),E=EX[id];return`<div class="it" style="align-items:center"><span style="display:flex;align-items:center"><img class="exthumb" src="ex/${id}_a.webp" alt="" loading="lazy" width="52" height="39" onerror="this.remove()">${esc(E.n)}${id!==it.id?' <span class="tag">adapté</span>':''}</span><span class="mut">${it.m?it.m[0]+' à '+it.m[1]+' min':it.s+' × '+it.r[0]+'-'+it.r[1]+' '+unitOf(E,it)}</span></div>`}).join('')}</div><button class="btn sm g" style="margin-top:10px" data-act="start" data-k="${k}">Lancer cette séance</button></details>`).join('')}
- ${records()}</div>`}
+ ${xtraList()}${records()}</div>`}
 function records(){const best={};for(const w of Object.values(S.wo))for(const id in w.ex||{}){const E=EX[id];if(!E||E.t!=='w')continue;for(const s of w.ex[id].sets)if(s.ok&&+s.w>(best[id]?.w||0))best[id]={w:+s.w,r:+s.r,d:w.date}}
  const ks=Object.keys(best);if(!ks.length)return'';return`<h2 class="sec">Tes records</h2><div class="card sl">${ks.map(id=>`<div class="it"><span>${esc(EX[id].n)}</span><b>${fN(best[id].w)} kg × ${best[id].r}</b></div>`).join('')}</div>`}
 
@@ -970,6 +992,9 @@ document.addEventListener('click',e=>{
  if(a==='wuskip'){if(stw&&stw.kind==='wu')wuDone();return}
  if(a==='resume'){live=draft();openSession();return}
  if(a==='skip'){S.ov[t]='skip';mark('app/config');render();const nt=nextTrain(add(t,1));toast(nt?'Séance décalée à '+fdate(nt):'Séance décalée');return}
+ if(a==='xtra'){xtraSheet();return}
+ if(a==='xclose'){closeSheet();return}
+ if(a==='xtdel'){const id=b.dataset.id;if(XT()[id]){delete XT()[id];mark('extra/'+id);render();toast('Séance libre supprimée')}return}
  if(a==='unskip'){delete S.ov[t];mark('app/config');render();return}
  if(a==='adj'){S.set.adj=(+S.set.adj||0)+ +b.dataset.v;S.set.lastAdj=t;mark('app/config');render();toast('Calories ajustées');return}
  if(a==='creat'){const d=b.dataset.d,F=getF(d);F.cr=F.cr?0:1;S.food[d]=F;mark('food/'+d);render();return}
@@ -1016,6 +1041,7 @@ document.addEventListener('submit',e=>{e.preventDefault();const id=e.target.id,v
   S.set.prog=v('ob-prog')==='galbe'?'galbe':'hybride';S.set.deficit=S.set.prog==='galbe'?300:550;S.set.cur=1;S.set.phStart=S.p.start;applyProg();
   S.weights[S.p.start<=t?S.p.start:t]={d:S.p.start<=t?S.p.start:t,kg:S.p.w0};mark('weights/'+(S.p.start<=t?S.p.start:t));mark('app/config');render();return}
  if(id==='qw'||id==='wf'){const d=id==='qw'?t:(v('wf-d')||t),kg=+String(v(id==='qw'?'qw-kg':'wf-kg')).replace(',','.');if(!kg)return;const wa=id==='wf'?+String(v('wf-w')||'').replace(',','.'):0;S.weights[d]={d,kg};if(wa)S.weights[d].waist=wa;mark('weights/'+d);render();toast('Pesée enregistrée');return}
+ if(id==='xtf'){const xid='x'+Date.now(),m=Math.max(5,Math.min(300,+v('xt-m')||60));XT()[xid]={id:xid,date:v('xt-d')||TODAY(),kind:v('xt-k')||'sport',min:m,int:v('xt-i')||'moyen'};mark('extra/'+xid);closeSheet();render();toast('Séance libre enregistrée');return}
  if(id==='xf'){const d=fday,F=getF(d);F.x=[...(F.x||[]),{n:v('xf-n'),k:+v('xf-k')||0,p:+v('xf-p')||0}];S.food[d]=F;mark('food/'+d);render();return}
  if(id==='sf'){const np=v('sf-prog')==='galbe'?'galbe':'hybride';if(np!==(S.set.prog||'hybride')){S.set.prog=np;S.set.cur=1;S.set.phStart=TODAY();S.set.crit={}}
   S.p={...S.p,sex:v('sf-sex')==='f'?'f':'m',age:+v('sf-age')||S.p.age,h:+v('sf-h')||S.p.h,w0:+v('sf-w0')||S.p.w0,goal:+v('sf-goal')||S.p.goal,start:v('sf-start')||S.p.start};
